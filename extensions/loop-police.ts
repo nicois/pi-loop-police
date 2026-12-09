@@ -494,10 +494,12 @@ export default function (pi: ExtensionAPI) {
       const survivor = loopStream === "thinking" ? prefix : extractThinking(event.message);
       if (survivor) lastThinking = survivor;
       if (hardInterrupt) {
-        // Halt the turn: the abort already happened in abortStream(); sending a
-        // recovery turn here would restart the agent and let the loop continue.
-        // Notify the user and reset the counter so a resume starts the ladder
-        // over instead of re-halting on the first loop.
+        // Halt the turn: ctx.abort() (fired in abortStream) is omp's turn-level
+        // interrupt — the same one Esc uses — so the turn is already stopping.
+        // The recovery turn we skip here (triggerTurn: true) is what would
+        // restart the agent and let the loop continue. Notify the user and reset
+        // the counter so a resume starts the ladder over instead of re-halting
+        // on the first loop.
         ctx.ui.notify(
           `⚠️ HARD INTERRUPT: ${loopStream} looped ${consecutiveLoopCount}x in a row — turn halted. Send a message to continue.`,
           "warning"
