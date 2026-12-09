@@ -25,6 +25,7 @@ leaves a distinct trace:
 | Output loop | `⚠️ OUTPUT LOOP DETECTED` warning |
 | Output semantic loop | `⚠️ OUTPUT SEMANTIC LOOP DETECTED` warning |
 | Consecutive loop (escalation) | `⚠️ CONSECUTIVE LOOP ({count}x)` warning |
+| Hard interrupt (turn halted) | `⚠️ HARD INTERRUPT` notification ("…turn halted. Send a message to continue.") — the escalation cap on stream loops (`HARD_INTERRUPT_LIMIT`), not a separate detector; the turn stops with no recovery message |
 | Stagnation | `⚠️ REASONING STAGNATION` warning |
 | File read ceiling | blocked call with `loop-police: file read {count}x total — {path}` + `⚠️ FILE READ CEILING` warning (sessions from < 1.12.0 may also show the removed same-range detector: `loop-police: file read {count}x — {path}` + `⚠️ FILE READ LOOP`) |
 | Redundant re-read | blocked call whose result is the `⚠️ REDUNDANT RE-READ` message (`{count}` of the last `{window}` reads were repeats) — in place, no separate warning turn |
