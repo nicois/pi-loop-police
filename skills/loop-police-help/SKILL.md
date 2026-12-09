@@ -22,7 +22,7 @@ loops in real time before they exhaust your context window.
 - **Search spiral**: same pattern searched across ≥ SEARCH_EXPAND_LIMIT paths
 - **Tool call loop**: identical sequence of tool calls repeating
 - **Re-derived reasoning**: right after any detection, the model re-derives the same reasoning; it is tainted and stripped from future model context
-- **Consecutive loop**: stream loop aborted N turns in a row (escalated warning)
+- **Consecutive loop**: stream loop aborted N turns in a row (escalated warning; the turn is halted outright after `HARD_INTERRUPT_LIMIT` aborts in a row)
 
 ## Commands
 
@@ -50,6 +50,7 @@ loops in real time before they exhaust your context window.
 | `REREAD_WINDOW` | `10` | Sliding window of real (non-blocked) reads checked for redundancy; a read is redundant when its path was already read and not written/edited since |
 | `REREAD_RATIO` | `0.4` | Share of the full window that must be redundant to block the read in place; the window resets on a firing. **`0` does not disable** — it fires on *any* redundant read in a full window (most aggressive). Use `REREAD_WINDOW=0` to turn the detector off.
 | `CONSECUTIVE_LOOP_LIMIT` | `2` | Escalated warning after N stream-loop aborts in a row (across turns) |
+| `HARD_INTERRUPT_LIMIT` | `3` | Halt the turn instead of a recovery message after N stream-loop aborts in a row (across turns); `0` = off |
 | `TOOL_LOOP_BAN` | `1` | `0` = off; `1` = block identical call only while repeated back-to-back; `2` = ban that exact call for the rest of the session |
 | `TOOL_LOOP_EXEMPT` | `""` | Comma-separated tool names exempt from the tool call loop detector (case-insensitive exact match, e.g. `bash,run_tests`); exempt calls are never blocked but still break adjacency for other tools |
 | `REDERIVE_THRESHOLD` | `0.85` | After any detection, thinking this Jaccard-similar to the reasoning that led to it is trimmed from context (re-derived reasoning guard) |
@@ -57,7 +58,7 @@ loops in real time before they exhaust your context window.
 | `HOOK_TIMEOUT_MS` | `5000` | `HOOK_CMD` is killed after this many ms |
 | `HOOK_LOG` | `""` | Path to a JSONL file; one payload line appended per detection (relative paths resolve against the session cwd) |
 
-Setting a detector's key to `0` disables it: `THINKING_WINDOW=0` (char thinking loop), `OUTPUT_WINDOW=0` (char output loop), `SEMANTIC_THRESHOLD=0` (semantic loop, both streams), `STAGNATION_WINDOW=0` (stagnation), `FILE_SCAN_LIMIT=0` (file read ceiling), `REREAD_WINDOW=0` (redundant re-read), `SEARCH_EXPAND_LIMIT=0` (search spiral), `CONSECUTIVE_LOOP_LIMIT=0` (escalated warning), `TOOL_LOOP_BAN=0` (tool call loop), `REDERIVE_THRESHOLD=0` (re-derived reasoning guard).
+Setting a detector's key to `0` disables it: `THINKING_WINDOW=0` (char thinking loop), `OUTPUT_WINDOW=0` (char output loop), `SEMANTIC_THRESHOLD=0` (semantic loop, both streams), `STAGNATION_WINDOW=0` (stagnation), `FILE_SCAN_LIMIT=0` (file read ceiling), `REREAD_WINDOW=0` (redundant re-read), `SEARCH_EXPAND_LIMIT=0` (search spiral), `CONSECUTIVE_LOOP_LIMIT=0` (escalated warning), `HARD_INTERRUPT_LIMIT=0` (hard interrupt), `TOOL_LOOP_BAN=0` (tool call loop), `REDERIVE_THRESHOLD=0` (re-derived reasoning guard).
 
 Pre-1.8.0 configs used other names (`MIN_THINKING_WINDOW`, `MIN_OUTPUT_WINDOW`, `MAX_THINKING_WINDOW`, `CHECK_STRIDE`, `PARA_FINGERPRINT_LEN`, `PARA_LOOP_THRESHOLD`) — they are migrated automatically on load. Pre-1.12.0 configs may still carry `FILE_READ_LIMIT` / `MSG_FILE_READ_LOOP` (the removed same-range detector) — they are dropped automatically on load.
 

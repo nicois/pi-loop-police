@@ -48,13 +48,13 @@ If none is readable, use the defaults: `THINKING_WINDOW=80`,
 `FINGERPRINT_LEN=60`, `SEMANTIC_THRESHOLD=3`, `STAGNATION_WINDOW=4`,
 `STAGNATION_THRESHOLD=0.85`, `FILE_SCAN_LIMIT=20`, `REREAD_WINDOW=10`,
 `REREAD_RATIO=0.4`, `SEARCH_EXPAND_LIMIT=3`,
-`CONSECUTIVE_LOOP_LIMIT=2`, `TOOL_LOOP_BAN=1`, `REDERIVE_THRESHOLD=0.85`. (Configs written before 1.8.0
+`CONSECUTIVE_LOOP_LIMIT=2`, `HARD_INTERRUPT_LIMIT=3`, `TOOL_LOOP_BAN=1`, `REDERIVE_THRESHOLD=0.85`. (Configs written before 1.8.0
 may still show the old names `MIN_THINKING_WINDOW`, `MIN_OUTPUT_WINDOW`,
 `MAX_THINKING_WINDOW`, `CHECK_STRIDE`, `PARA_FINGERPRINT_LEN`,
 `PARA_LOOP_THRESHOLD` — they map 1:1 onto the new ones and are migrated
 automatically on next load.) A value of `0` on
 `THINKING_WINDOW`, `OUTPUT_WINDOW`, `SEMANTIC_THRESHOLD`, `STAGNATION_WINDOW`,
-`FILE_SCAN_LIMIT`, `REREAD_WINDOW`, `SEARCH_EXPAND_LIMIT`, `CONSECUTIVE_LOOP_LIMIT`,
+`FILE_SCAN_LIMIT`, `REREAD_WINDOW`, `SEARCH_EXPAND_LIMIT`, `CONSECUTIVE_LOOP_LIMIT`, `HARD_INTERRUPT_LIMIT`,
 `TOOL_LOOP_BAN` or `REDERIVE_THRESHOLD` means that detector is disabled — a disabled detector cannot
 have fired, so skip it (`SEMANTIC_THRESHOLD=0` disables the semantic detector
 on both streams). **Note**: `REREAD_RATIO=0` does NOT disable the redundant re-read detector — it makes it fire on any redundant read (most aggressive). To disable, set `REREAD_WINDOW=0`. Keep in mind the session may
@@ -153,7 +153,7 @@ Map each non-justified verdict to a config change:
 | Stagnation FP | raise `STAGNATION_THRESHOLD` (0.85 → 0.90–0.95) or `STAGNATION_WINDOW` (4 → 6) |
 | Re-derived reasoning FP | raise `REDERIVE_THRESHOLD` (0.85 → 0.90–0.95); `REDERIVE_THRESHOLD=0` only if the user explicitly wants the guard off |
 | Re-derived reasoning ineffective (`⚠️ STUCK` keeps escalating) | reword `MSG_STUCK` for this model; the model may simply be too small to pivot — suggest the user intervene or switch models |
-| Stream loop ineffective / `CONSECUTIVE LOOP` seen | reword the corresponding `MSG_*` template for this model (shorter, more imperative, name the alternative action); or lower `CONSECUTIVE_LOOP_LIMIT` to escalate sooner |
+| Stream loop ineffective / `CONSECUTIVE LOOP` seen | reword the corresponding `MSG_*` template for this model (shorter, more imperative, name the alternative action); lower `CONSECUTIVE_LOOP_LIMIT` to escalate sooner; or lower `HARD_INTERRUPT_LIMIT` to halt the turn outright |
 | Loops detected *late* (long truncated prefix already wasted) | lower `THINKING_WINDOW`/`OUTPUT_WINDOW`, or lower `SEMANTIC_THRESHOLD` if the semantic layer caught what the character layer missed |
 
 Rules:

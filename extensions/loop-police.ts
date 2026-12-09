@@ -18,6 +18,7 @@ const CONFIG_PATH = join(EXT_DIR, "loop-police.json");
 //   SEARCH_EXPAND_LIMIT=0    → search expansion spiral off
 //   REREAD_WINDOW=0          → redundant re-read window off
 //   CONSECUTIVE_LOOP_LIMIT=0 → escalated consecutive-loop message off
+//   HARD_INTERRUPT_LIMIT=0   → hard interrupt (halt the turn) off
 //   TOOL_LOOP_BAN=0          → tool call sequence loop off
 //   REDERIVE_THRESHOLD=0     → re-derived reasoning guard off
 const NUMERIC_DEFAULTS = {
@@ -37,6 +38,7 @@ const NUMERIC_DEFAULTS = {
   REREAD_RATIO: 0.4, // share of the (full) window that is re-reads of unchanged,
   //                    already-read paths before the read is blocked in place
   CONSECUTIVE_LOOP_LIMIT: 2,
+  HARD_INTERRUPT_LIMIT: 3, // consecutive stream-loop aborts before halting the turn; 0 = off
   TOOL_LOOP_BAN: 1, // 0 = detector off;
   //                   1 = block identical call only while repeated back-to-back;
   //                   2 = ban that exact call for the rest of the session
@@ -346,8 +348,9 @@ export default function (pi: ExtensionAPI) {
     // toolHistory / bannedCalls also persist across turns (reset on agent_start).
   });
 
-  // Only aborts here; message_end decides which recovery message to send
-  // (escalated vs. normal) so a single turn is triggered, not two.
+  // Only aborts here; message_end decides the recovery: an escalated vs. normal
+  // message (a single turn is triggered, not two), or — once the counter reaches
+  // HARD_INTERRUPT_LIMIT — a hard interrupt that halts the turn with no recovery.
   function abortStream(cleanPrefix: string, contentIndex: number | null, ctx: { abort(): void }) {
     streamAborted = true;
     cleanStreamPrefix = cleanPrefix;
@@ -445,6 +448,10 @@ export default function (pi: ExtensionAPI) {
 
       const escalated =
         cfg.CONSECUTIVE_LOOP_LIMIT > 0 && consecutiveLoopCount >= cfg.CONSECUTIVE_LOOP_LIMIT;
+      // Hard interrupt: halt the turn instead of a recovery turn (which would
+      // restart the agent) once the counter reaches this limit. 0 disables.
+      const hardInterrupt =
+        cfg.HARD_INTERRUPT_LIMIT > 0 && consecutiveLoopCount >= cfg.HARD_INTERRUPT_LIMIT;
       const advice = escalated
         ? fmt(cfg.MSG_CONSECUTIVE_LOOP, { count: consecutiveLoopCount })
         : loopStream === "output"
@@ -460,7 +467,7 @@ export default function (pi: ExtensionAPI) {
           : loopKind === "semantic"
             ? "semantic_loop"
             : "thinking_loop",
-        { stream: loopStream, kind: loopKind, escalated }
+        { stream: loopStream, kind: loopKind, escalated, hardInterrupt }
       );
       // Arm the re-derive guard: the recovery turn is exactly where a small
       // model re-derives the reasoning that was just cut. Compare against what
@@ -486,14 +493,27 @@ export default function (pi: ExtensionAPI) {
       }
       const survivor = loopStream === "thinking" ? prefix : extractThinking(event.message);
       if (survivor) lastThinking = survivor;
-      pi.sendMessage(
-        { customType: "loop-police", content: withSuffix(advice), display: true },
-        { triggerTurn: true }
-      );
-      // Fully handled: recovery sent, content tainted. Return so the re-derive
-      // guard and stagnation below run only on subsequent clean messages —
-      // omp never rewrites this message, so falling through would compare the
-      // looped text against its own survivor and spuriously re-derive.
+      if (hardInterrupt) {
+        // Halt the turn: the abort already happened in abortStream(); sending a
+        // recovery turn here would restart the agent and let the loop continue.
+        // Notify the user and reset the counter so a resume starts the ladder
+        // over instead of re-halting on the first loop.
+        ctx.ui.notify(
+          `⚠️ HARD INTERRUPT: ${loopStream} looped ${consecutiveLoopCount}x in a row — turn halted. Send a message to continue.`,
+          "warning"
+        );
+        consecutiveLoopCount = 0;
+      } else {
+        pi.sendMessage(
+          { customType: "loop-police", content: withSuffix(advice), display: true },
+          { triggerTurn: true }
+        );
+      }
+      // Fully handled: recovery sent (or turn halted), content tainted. Return
+      // so the re-derive guard and stagnation below run only on subsequent
+      // clean messages — omp never rewrites this message, so falling through
+      // would compare the looped text against its own survivor and spuriously
+      // re-derive.
       return;
     }
 
@@ -764,7 +784,7 @@ export default function (pi: ExtensionAPI) {
           `  file reads tracked:  ${fileReadTotals.size} paths`,
           `  reread window:       ${rereadWindow.filter(Boolean).length}/${rereadWindow.length} redundant (window ${cfg.REREAD_WINDOW})`,
           `  search patterns:     ${searchPatternPaths.size} patterns`,
-          `  consecutive loops:   ${consecutiveLoopCount}/${cfg.CONSECUTIVE_LOOP_LIMIT}`,
+          `  consecutive loops:   ${consecutiveLoopCount}/${cfg.CONSECUTIVE_LOOP_LIMIT} (halt at ${cfg.HARD_INTERRUPT_LIMIT > 0 ? cfg.HARD_INTERRUPT_LIMIT : "off"})`,
           "",
           "  config (set KEY=VAL to change; save to persist):",
           ...Object.keys(NUMERIC_DEFAULTS).map((k) => `    ${k}=${cfg[k]}`),

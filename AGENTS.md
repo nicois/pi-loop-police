@@ -30,7 +30,7 @@ ten detectors into five lifecycle hooks:
 | Hook | Detectors |
 |------|-----------|
 | `message_update` (streaming) | character-level + semantic loop on Pi's active `contentIndex`, both thinking and visible output — `ctx.abort()` on match |
-| `message_end` | injects recovery and taints looped reasoning/output for the `context` gate; stagnation; re-derived reasoning guard (omp: notification-only — the committed message cannot be rewritten here) |
+| `message_end` | injects recovery (or halts the turn at `HARD_INTERRUPT_LIMIT`) and taints looped reasoning/output for the `context` gate; stagnation; re-derived reasoning guard (omp: notification-only — the committed message cannot be rewritten here) |
 | `context` | strips tainted doom-loop reasoning and looped output from future model requests while preserving the stored transcript |
 | `tool_call` | tool call sequence loop (exact window repetition, checked first), file read ceiling, redundant re-read window, search expansion spiral — `{ block: true }` on match |
 | `agent_start` / `turn_start` | state reset (all state is closure-local per session; only per-stream state resets on `turn_start`) |
@@ -38,6 +38,9 @@ ten detectors into five lifecycle hooks:
 Tool-call recovery text is handed back exactly once as the blocked tool's result
 (in-place, same turn). Stream/reasoning recovery uses
 `pi.sendMessage(..., { triggerTurn: true })` because no tool result exists.
+After `HARD_INTERRUPT_LIMIT` consecutive aborts the recovery turn is withheld
+and the turn is halted instead, so a stuck loop cannot re-spawn itself; the
+counter resets so the user's next message starts the escalation ladder over.
 Every detection also fans out a JSON payload to three observer channels
 (`loop-police:detection` bus event, `HOOK_CMD`, `HOOK_LOG`) — see
 `buildDetectionPayload()`. **This payload shape is public API**: external hooks

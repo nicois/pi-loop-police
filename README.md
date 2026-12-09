@@ -50,7 +50,7 @@ Both streams — the active block identified by Pi's streaming `contentIndex` �
 
 The semantic layer is what catches loops early: repeats rarely stay perfectly verbatim, so the character-level check alone can take many extra cycles (or never fire if the repeating unit is huge). With both layers, a loop is typically caught on its third repetition regardless of how the wording mutates.
 
-On detection the stream is aborted immediately. The looped content is tainted so the `context` gate strips it from every future model request: reasoning becomes an ordinary text marker with no `thinkingSignature` or redacted payload, preventing providers from replaying opaque reasoning that was supposedly removed, and looped output is replaced by its clean prefix plus a truncation label. The stored transcript keeps the full text for postmortems. A recovery message starts a new turn; repeated failures escalate through `CONSECUTIVE_LOOP_LIMIT`.
+On detection the stream is aborted immediately. The looped content is tainted so the `context` gate strips it from every future model request: reasoning becomes an ordinary text marker with no `thinkingSignature` or redacted payload, preventing providers from replaying opaque reasoning that was supposedly removed, and looped output is replaced by its clean prefix plus a truncation label. The stored transcript keeps the full text for postmortems. A recovery message starts a new turn; repeated failures escalate through `CONSECUTIVE_LOOP_LIMIT`, and after `HARD_INTERRUPT_LIMIT` aborts in a row the turn is halted instead of re-spawned.
 
 ### Cross-turn stagnation
 
@@ -127,6 +127,7 @@ SEARCH_EXPAND_LIMIT: 3      // distinct paths for the same search pattern before
 REREAD_WINDOW: 10           // sliding window of real reads checked for redundancy
 REREAD_RATIO: 0.4           // share of the window that is re-reads of unchanged files before blocking; **0 = fires on any redundant read (most aggressive), REREAD_WINDOW=0 to disable**
 CONSECUTIVE_LOOP_LIMIT: 2   // looped turns in a row before the message escalates
+HARD_INTERRUPT_LIMIT: 3     // looped turns in a row before the turn is halted instead of a recovery message
 TOOL_LOOP_BAN: 1            // 0 = off · 1 = block while repeated back-to-back · 2 = session ban
 TOOL_LOOP_EXEMPT: ""        // tool names exempt from the tool call loop detector
 REDERIVE_THRESHOLD: 0.85    // post-detection thinking this similar to the blocked plan is trimmed
@@ -157,6 +158,7 @@ Setting a detector's key to `0` turns it off entirely:
 | `SEARCH_EXPAND_LIMIT=0` | search expansion spiral |
 | `REREAD_WINDOW=0` | redundant re-read window |
 | `CONSECUTIVE_LOOP_LIMIT=0` | escalated consecutive-loop message |
+| `HARD_INTERRUPT_LIMIT=0` | hard interrupt (turn halt) |
 | `TOOL_LOOP_BAN=0` | tool call sequence loop |
 | `REDERIVE_THRESHOLD=0` | re-derived reasoning guard |
 
@@ -210,7 +212,7 @@ The payload:
 }
 ```
 
-`event` is one of `thinking_loop`, `semantic_loop`, `output_loop`, `output_semantic_loop`, `stagnation`, `file_scan_loop`, `redundant_reread`, `search_spiral`, `tool_loop`, `rederived_reasoning`. `model` is `null` when no model is selected. `details` is event-specific: the stream loops carry `{ stream, kind, escalated }` (`escalated: true` when the consecutive-loop message fired), `stagnation` carries `{ window, threshold }`, `file_scan_loop` `{ toolName, path, count }`, `redundant_reread` `{ toolName, path, count, window }`, `search_spiral` `{ toolName, pattern, paths }`, `tool_loop` `{ toolName, windowSize, banned }`, and `rederived_reasoning` `{ streak }`. The payload carries metadata only — never the thinking text or tool arguments; a hook that wants the transcript can read it from `sessionFile`.
+`event` is one of `thinking_loop`, `semantic_loop`, `output_loop`, `output_semantic_loop`, `stagnation`, `file_scan_loop`, `redundant_reread`, `search_spiral`, `tool_loop`, `rederived_reasoning`. `model` is `null` when no model is selected. `details` is event-specific: the stream loops carry `{ stream, kind, escalated, hardInterrupt }` (`escalated: true` when the consecutive-loop escalation threshold was reached, `hardInterrupt: true` when loop-police halted the turn instead of sending a recovery turn), `stagnation` carries `{ window, threshold }`, `file_scan_loop` `{ toolName, path, count }`, `redundant_reread` `{ toolName, path, count, window }`, `search_spiral` `{ toolName, pattern, paths }`, `tool_loop` `{ toolName, windowSize, banned }`, and `rederived_reasoning` `{ streak }`. The payload carries metadata only — never the thinking text or tool arguments; a hook that wants the transcript can read it from `sessionFile`.
 
 ### `HOOK_CMD` — run an external command
 
