@@ -30,16 +30,16 @@ Ten detectors, all enabled out of the box:
 
 | Detector | Fires when | What happens |
 |----------|-----------|--------------|
-| **Thinking loop** | the active thinking block ends in the same ≥ 80 chars twice in a row | stream aborted, signed reasoning sanitized, recovery message |
+| **Thinking loop** | the active thinking block ends in the same ≥ 80 chars twice in a row | stream aborted, looped reasoning stripped from future context, recovery message |
 | **Semantic loop** | the same paragraph appears 3 times in the thinking block | same |
 | **Output loop** | the visible answer ends in the same ≥ 100 chars twice in a row | same |
 | **Output semantic loop** | the same paragraph appears 3 times in the visible answer | same |
-| **Stagnation** | thinking across the last 4 turns is ≥ 85% similar | current reasoning sanitized; stagnant window scrubbed from future context |
+| **Stagnation** | thinking across the last 4 turns is ≥ 85% similar | stagnant window tainted and scrubbed from future context |
 | **File read ceiling** | the same file path is read 20 times total (only reads that actually ran count) | tool call blocked |
 | **Redundant re-read** | ≥ 40% of the last 10 reads are re-reads of files unchanged since they were first read | tool call blocked in place |
 | **Search spiral** | the same pattern is searched in 3 different locations | tool call blocked |
 | **Tool call loop** | an identical sequence of tool calls repeats back-to-back | tool call blocked in place |
-| **Re-derived reasoning** | right after any detection, the model's thinking re-derives the same reasoning that led to it (≥ 85% similar) | signed reasoning sanitized, recovery message |
+| **Re-derived reasoning** | right after any detection, the model's thinking re-derives the same reasoning that led to it (≥ 85% similar) | re-derived reasoning stripped from future context, recovery message |
 
 ### Streaming loops (thinking and output)
 
@@ -50,11 +50,11 @@ Both streams — the active block identified by Pi's streaming `contentIndex` �
 
 The semantic layer is what catches loops early: repeats rarely stay perfectly verbatim, so the character-level check alone can take many extra cycles (or never fire if the repeating unit is huge). With both layers, a loop is typically caught on its third repetition regardless of how the wording mutates.
 
-On detection the stream is aborted immediately. Contaminated thinking is replaced by an ordinary text marker with no `thinkingSignature` or redacted payload, preventing providers from replaying opaque reasoning that was supposedly removed. Output text is truncated at the detected boundary. A recovery message starts a new turn; repeated failures escalate through `CONSECUTIVE_LOOP_LIMIT`.
+On detection the stream is aborted immediately. The looped content is tainted so the `context` gate strips it from every future model request: reasoning becomes an ordinary text marker with no `thinkingSignature` or redacted payload, preventing providers from replaying opaque reasoning that was supposedly removed, and looped output is replaced by its clean prefix plus a truncation label. The stored transcript keeps the full text for postmortems. A recovery message starts a new turn; repeated failures escalate through `CONSECUTIVE_LOOP_LIMIT`.
 
 ### Cross-turn stagnation
 
-Some models never loop within a turn but still spin their wheels: each turn's thinking is a light rephrasing of the previous one. When the last `STAGNATION_WINDOW` (4) turns are all ≥ `STAGNATION_THRESHOLD` (85%) word-similar, the current reasoning is sanitized and a `context` gate removes every reasoning block in that stagnant window from later model requests while leaving the stored transcript available for postmortems.
+Some models never loop within a turn but still spin their wheels: each turn's thinking is a light rephrasing of the previous one. When the last `STAGNATION_WINDOW` (4) turns are all ≥ `STAGNATION_THRESHOLD` (85%) word-similar, the current reasoning is tainted and a `context` gate removes every reasoning block in that stagnant window from later model requests while leaving the stored transcript available for postmortems.
 
 ### File read ceiling
 

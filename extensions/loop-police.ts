@@ -1,5 +1,5 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { wrap } from "@oh-my-pi/pi-tui/text/width";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -222,6 +222,7 @@ export default function (pi: ExtensionAPI) {
   let bannedCalls = new Set<string>();
   let thinkingHistory: string[] = [];
   let taintedThinking = new Set<string>();
+  let taintedOutput = new Map<string, string>(); // looped output text → truncation marker for the context handler
   let fileReadTotals = new Map<string, number>(); // path → reads that actually ran, all ranges
   let searchPatternPaths = new Map<string, Set<string>>();
   let rereadSeen = new Set<string>(); // paths read this session, minus those written/edited since
@@ -260,6 +261,7 @@ export default function (pi: ExtensionAPI) {
     bannedCalls = new Set();
     thinkingHistory = [];
     taintedThinking = new Set();
+    taintedOutput = new Map();
     fileReadTotals = new Map();
     searchPatternPaths = new Map();
     rereadSeen = new Set();
@@ -441,14 +443,6 @@ export default function (pi: ExtensionAPI) {
       loopContentIndex = null;
       resetStreamState();
 
-      const label =
-        loopStream === "output"
-          ? loopKind === "semantic"
-            ? "[SEMANTIC OUTPUT LOOP — truncated by loop-police]"
-            : "[OUTPUT LOOP — truncated by loop-police]"
-          : loopKind === "semantic"
-            ? "[SEMANTIC LOOP — truncated by loop-police]"
-            : "[THINKING LOOP — truncated by loop-police]";
       const escalated =
         cfg.CONSECUTIVE_LOOP_LIMIT > 0 && consecutiveLoopCount >= cfg.CONSECUTIVE_LOOP_LIMIT;
       const advice = escalated
@@ -457,10 +451,6 @@ export default function (pi: ExtensionAPI) {
             ? String(loopKind === "semantic" ? cfg.MSG_OUTPUT_SEMANTIC_LOOP : cfg.MSG_OUTPUT_LOOP)
             : String(loopKind === "semantic" ? cfg.MSG_SEMANTIC_LOOP : cfg.MSG_THINKING_LOOP);
 
-      const cleaned =
-        loopStream === "output"
-          ? replaceTextAt(event.message, contentIndex, `${prefix}\n\n${label}`)
-          : sanitizeThinkingAt(event.message, contentIndex, label);
       emitDetection(
         ctx,
         loopStream === "output"
@@ -477,9 +467,22 @@ export default function (pi: ExtensionAPI) {
       // survived — the clean prefix for thinking loops, the intact thinking
       // block for output loops.
       loopArmed = true;
+      // omp: message_end is notification-only and an aborted message never
+      // reaches assistant_message, so the committed message cannot be rewritten
+      // here. Taint the looped content instead — the context handler strips it
+      // (and any copy of it) from every future model request.
       if (loopStream === "thinking") {
         const original = extractThinkingAt(event.message, contentIndex);
         if (original) taintedThinking.add(original);
+      } else {
+        const original = extractTextAt(event.message, contentIndex) ?? extractText(event.message);
+        if (original) {
+          const label =
+            loopKind === "semantic"
+              ? "[SEMANTIC OUTPUT LOOP — truncated by loop-police]"
+              : "[OUTPUT LOOP — truncated by loop-police]";
+          taintedOutput.set(original, `${prefix}\n\n${label}`);
+        }
       }
       const survivor = loopStream === "thinking" ? prefix : extractThinking(event.message);
       if (survivor) lastThinking = survivor;
@@ -487,7 +490,11 @@ export default function (pi: ExtensionAPI) {
         { customType: "loop-police", content: withSuffix(advice), display: true },
         { triggerTurn: true }
       );
-      return { message: cleaned };
+      // Fully handled: recovery sent, content tainted. Return so the re-derive
+      // guard and stagnation below run only on subsequent clean messages —
+      // omp never rewrites this message, so falling through would compare the
+      // looped text against its own survivor and spuriously re-derive.
+      return;
     }
 
     const thinking = extractThinking(event.message);
@@ -496,10 +503,10 @@ export default function (pi: ExtensionAPI) {
     // the model's next message. Blocking a call (or truncating a stream) leaves
     // the reasoning that produced it in context, so small models re-read their
     // own stale plan, reach the same conclusion, and retry the same thing.
-    // If this message's thinking is essentially that reasoning again, excise it
-    // here — message_end is the only hook where returning {message} rewrites
-    // history — and tell the model not to reconstruct it. Stays armed after a
-    // trim so a renewed re-derivation escalates ({count}x) instead of cycling.
+    // If this message's thinking is essentially that reasoning again, taint it
+    // so the context handler strips it from future requests — and tell the
+    // model not to reconstruct it. Stays armed after a trim so a renewed
+    // re-derivation escalates ({count}x) instead of cycling.
     if (loopArmed) {
       loopArmed = false;
       if (
@@ -520,13 +527,10 @@ export default function (pi: ExtensionAPI) {
           { customType: "loop-police", content: withSuffix(advice), display: true },
           { triggerTurn: true }
         );
-        return {
-          message: sanitizeThinkingAt(
-            event.message,
-            findLastThinkingIndex(event.message),
-            "[REDERIVED REASONING — trimmed by loop-police: this conclusion was already reached and led to a detected loop. Do not reconstruct it.]"
-          ),
-        };
+        // omp cannot rewrite the committed message from message_end; tainting
+        // it removes the re-derived reasoning from the next model request.
+        taintedThinking.add(thinking);
+        return;
       }
       rederiveStreak = 0; // genuinely different reasoning — the model pivoted
     }
@@ -569,22 +573,20 @@ export default function (pi: ExtensionAPI) {
             },
             { triggerTurn: true }
           );
-          return {
-            message: sanitizeThinkingAt(
-              event.message,
-              findLastThinkingIndex(event.message),
-              "[REASONING STAGNATION — repeated reasoning removed by loop-police.]"
-            ),
-          };
+          // The tainting above already strips the repeated reasoning from
+          // future model requests (omp: message_end cannot rewrite history).
+          return;
         }
       }
     }
   });
 
   // Keep persisted transcripts available for postmortems, but never replay
-  // reasoning already identified as a doom loop into a future model request.
+  // reasoning already identified as a doom loop — or looped output text — into
+  // a future model request. omp's message_end is notification-only, so this
+  // handler is where tainted content is stripped from the request projection.
   pi.on("context", (event) => ({
-    messages: event.messages.map((message: any) => sanitizeTaintedThinking(message, taintedThinking)),
+    messages: event.messages.map((message: any) => sanitizeTainted(message, taintedThinking, taintedOutput)),
   }));
 
   pi.on("tool_call", (event, ctx) => {
@@ -776,9 +778,13 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.registerMessageRenderer("loop-police", (message, _opts, theme) =>
-    new Text(theme.fg("warning", String(message.content)), 0, 0)
-  );
+  // omp renderers return pi-tui nodes or a rows object; the rows object keeps
+  // this file JSX-free (no build step). wrap() is the @oh-my-pi/pi-tui
+  // successor of the old Text component's ANSI-aware word wrap — see
+  // docs/extensions.md "Migrating from pi-tui".
+  pi.registerMessageRenderer("loop-police", (message, _opts, theme) => ({
+    render: (width) => wrap(theme.fg("warning", String(message.content)), width),
+  }));
 }
 
 // helpers
@@ -923,13 +929,6 @@ function getSearchPattern(input: unknown): string | null {
   return inp.pattern ?? inp.query ?? inp.regex ?? inp.search ?? inp.term ?? null;
 }
 
-function findLastThinkingIndex(message: any): number | null {
-  if (!Array.isArray(message?.content)) return null;
-  for (let i = message.content.length - 1; i >= 0; i--)
-    if (message.content[i]?.type === "thinking") return i;
-  return null;
-}
-
 function extractThinkingAt(message: any, index: number | null): string | null {
   if (index === null || !Array.isArray(message?.content)) return null;
   const block = message.content[index];
@@ -963,48 +962,29 @@ function extractText(message: any): string | null {
   return null;
 }
 
-function replaceText(message: any, newText: string): any {
-  if (!Array.isArray(message?.content)) return message;
-  let lastIdx = -1;
-  for (let i = 0; i < message.content.length; i++) {
-    if (message.content[i].type === "text") lastIdx = i;
-  }
-  if (lastIdx === -1) return message;
-  const content = message.content.map((block: any, i: number) =>
-    i === lastIdx ? { ...block, text: newText } : block
-  );
-  return { ...message, content };
-}
+type TaintedBlock = { type?: string; text?: string; thinking?: string };
 
-function replaceTextAt(message: any, index: number | null, newText: string): any {
-  if (index === null || !Array.isArray(message?.content) || message.content[index]?.type !== "text")
-    return replaceText(message, newText);
-  return {
-    ...message,
-    content: message.content.map((block: any, i: number) => i === index ? { ...block, text: newText } : block),
-  };
-}
-
-// Never keep a provider signature attached to modified reasoning. Some
-// providers replay the opaque signed payload (restoring the doom loop), while
-// others reject a signature whose text no longer matches. Replace the entire
-// contaminated block with an ordinary minimal text marker.
-function sanitizeThinkingAt(message: any, index: number | null, marker: string): any {
-  if (index === null || !Array.isArray(message?.content) || message.content[index]?.type !== "thinking")
-    return message;
-  return {
-    ...message,
-    content: message.content.map((block: any, i: number) => i === index ? { type: "text", text: marker } : block),
-  };
-}
-
-function sanitizeTaintedThinking(message: any, tainted: Set<string>): any {
-  if (!Array.isArray(message?.content) || tainted.size === 0) return message;
+// Strips content a detector already identified as a loop from what the model
+// sees: tainted reasoning and looped output become minimal text markers. The
+// persisted transcript keeps the originals (postmortems read them); only the
+// request projection changes.
+function sanitizeTainted(
+  message: { content?: TaintedBlock[] } | null | undefined,
+  taintedThinking: Set<string>,
+  taintedOutput: Map<string, string>
+): { content?: TaintedBlock[] } | null | undefined {
+  if (!Array.isArray(message?.content) || (taintedThinking.size === 0 && taintedOutput.size === 0)) return message;
   let changed = false;
-  const content = message.content.map((block: any) => {
-    if (block?.type !== "thinking" || !tainted.has(block.thinking)) return block;
-    changed = true;
-    return { type: "text", text: "[DOOM LOOP REASONING — removed from model context by loop-police.]" };
+  const content = message.content.map((block) => {
+    if (block?.type === "thinking" && typeof block.thinking === "string" && taintedThinking.has(block.thinking)) {
+      changed = true;
+      return { type: "text", text: "[DOOM LOOP REASONING — removed from model context by loop-police.]" };
+    }
+    if (block?.type === "text" && typeof block.text === "string" && taintedOutput.has(block.text)) {
+      changed = true;
+      return { type: "text", text: taintedOutput.get(block.text) };
+    }
+    return block;
   });
   return changed ? { ...message, content } : message;
 }

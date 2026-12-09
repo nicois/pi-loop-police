@@ -16,12 +16,12 @@ loops in real time before they exhaust your context window.
 - **Semantic loop**: thinking block cycling through the same paragraphs; changing leading ordered-list counters are normalized
 - **Output loop**: visible response text repeating the same content verbatim
 - **Output semantic loop**: visible response cycling through the same paragraphs; changing leading ordered-list counters are normalized
-- **Stagnation**: thinking across N turns is 85%+ similar; current reasoning is sanitized and the stagnant window is scrubbed from future model context
+- **Stagnation**: thinking across N turns is 85%+ similar; the stagnant window is tainted and scrubbed from future model context
 - **File read ceiling**: same file read ≥ FILE_SCAN_LIMIT times in total, across all line ranges — only reads that actually ran count (blocked calls don't); identical back-to-back re-reads are the tool call loop's case
 - **Redundant re-read**: ≥ REREAD_RATIO of the last REREAD_WINDOW real reads were re-reads of paths already read and not written/edited since — the model lost track of what it already read
 - **Search spiral**: same pattern searched across ≥ SEARCH_EXPAND_LIMIT paths
 - **Tool call loop**: identical sequence of tool calls repeating
-- **Re-derived reasoning**: right after any detection, the model re-derives the same reasoning; the complete signed block is replaced by a signature-free text marker
+- **Re-derived reasoning**: right after any detection, the model re-derives the same reasoning; it is tainted and stripped from future model context
 - **Consecutive loop**: stream loop aborted N turns in a row (escalated warning)
 
 ## Commands

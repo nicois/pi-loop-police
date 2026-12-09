@@ -30,8 +30,8 @@ ten detectors into five lifecycle hooks:
 | Hook | Detectors |
 |------|-----------|
 | `message_update` (streaming) | character-level + semantic loop on Pi's active `contentIndex`, both thinking and visible output — `ctx.abort()` on match |
-| `message_end` | sanitizes signed/aborted reasoning and injects recovery; stagnation; re-derived reasoning guard |
-| `context` | removes reasoning previously marked as doom-loop content from future model requests while preserving the stored transcript |
+| `message_end` | injects recovery and taints looped reasoning/output for the `context` gate; stagnation; re-derived reasoning guard (omp: notification-only — the committed message cannot be rewritten here) |
+| `context` | strips tainted doom-loop reasoning and looped output from future model requests while preserving the stored transcript |
 | `tool_call` | tool call sequence loop (exact window repetition, checked first), file read ceiling, redundant re-read window, search expansion spiral — `{ block: true }` on match |
 | `agent_start` / `turn_start` | state reset (all state is closure-local per session; only per-stream state resets on `turn_start`) |
 
@@ -85,8 +85,9 @@ Conventions:
      line, `MSG_*` table, event list.
    - `skills/loop-police-postmortem/SKILL.md`: trace-fingerprint table,
      defaults list, false-positive patterns, recommendation table.
-7. If the detection leaves a marker in the transcript (truncation label, block
-   reason), keep its exact wording stable — the postmortem skill greps for it.
+7. If the detection leaves a stable fingerprint (warning message, block
+   reason, context marker), keep its exact wording stable — the postmortem
+   skill greps for it.
 
 ## Contributing
 

@@ -20,21 +20,20 @@ leaves a distinct trace:
 
 | Detector | Trace in the session |
 |----------|---------------------|
-| Thinking loop (character) | assistant thinking ending in `[THINKING LOOP — truncated by loop-police]` + a warning message starting `⚠️ THINKING LOOP DETECTED` |
-| Semantic loop | thinking ending in `[SEMANTIC LOOP — truncated by loop-police]` + `⚠️ SEMANTIC LOOP DETECTED` |
-| Output loop | assistant response text ending in `[OUTPUT LOOP — truncated by loop-police]` + `⚠️ OUTPUT LOOP DETECTED` |
-| Output semantic loop | response text ending in `[SEMANTIC OUTPUT LOOP — truncated by loop-police]` + `⚠️ OUTPUT SEMANTIC LOOP DETECTED` |
+| Thinking loop (character) | a warning message starting `⚠️ THINKING LOOP DETECTED` (the looped thinking itself stays in the transcript) |
+| Semantic loop | `⚠️ SEMANTIC LOOP DETECTED` warning |
+| Output loop | `⚠️ OUTPUT LOOP DETECTED` warning |
+| Output semantic loop | `⚠️ OUTPUT SEMANTIC LOOP DETECTED` warning |
 | Consecutive loop (escalation) | `⚠️ CONSECUTIVE LOOP ({count}x)` warning |
 | Stagnation | `⚠️ REASONING STAGNATION` warning |
 | File read ceiling | blocked call with `loop-police: file read {count}x total — {path}` + `⚠️ FILE READ CEILING` warning (sessions from < 1.12.0 may also show the removed same-range detector: `loop-police: file read {count}x — {path}` + `⚠️ FILE READ LOOP`) |
 | Redundant re-read | blocked call whose result is the `⚠️ REDUNDANT RE-READ` message (`{count}` of the last `{window}` reads were repeats) — in place, no separate warning turn |
 | Search spiral | blocked call with `loop-police: search spiral "{pattern}"` + `⚠️ SEARCH EXPANSION SPIRAL` warning |
 | Tool call loop | blocked call whose result is the `⚠️ TOOL CALL LOOP` message (`{windowSize}`-call sequence) — no separate warning turn |
-| Re-derived reasoning | assistant thinking replaced entirely by `[REDERIVED REASONING — trimmed by loop-police: …]` + a `⚠️ REDERIVED REASONING` warning, or `⚠️ STUCK ({count}x)` when it repeated |
+| Re-derived reasoning | a `⚠️ REDERIVED REASONING` warning, or `⚠️ STUCK ({count}x)` when it repeated (the re-derived thinking stays in the transcript; it is stripped from future model context) |
 
 Note: the user may have customized the `MSG_*` templates, so match on the
-block-reason prefixes (`loop-police: ...`) and the truncation labels first;
-they are not configurable.
+block-reason prefixes (`loop-police: ...`) first; they are not configurable.
 
 Then determine the **active config**. Read `loop-police.json` next to the
 extension file — check, in order:
